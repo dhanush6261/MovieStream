@@ -9,6 +9,9 @@ imports: models.py imports `db` from here, blueprints import models,
 and app.py imports both -- nothing imports app.py back.
 """
 
+import os
+
+from flask_migrate import upgrade
 from flask_sqlalchemy import SQLAlchemy
 
 # Single shared SQLAlchemy instance. Bound to the Flask app later via
@@ -18,14 +21,19 @@ db = SQLAlchemy()
 
 def init_db(app):
     """
-    Create all tables that don't already exist yet.
+    Upgrade the database to the current Alembic revision.
 
-    Safe to call every time the app starts: SQLAlchemy's create_all()
-    is a no-op for tables that are already present, so existing data
-    is never touched or dropped.
+    Schema changes must be represented by tracked migrations rather than
+    ``db.create_all()``.  ``create_all()`` only helps a fresh database and
+    silently leaves existing installations on an outdated schema.
+
+    This helper is intentionally called only by the explicit instance setup
+    command.  Application and WSGI startup must not mutate a production
+    database automatically.
     """
     with app.app_context():
-        db.create_all()
+        migrations_dir = os.path.join(os.path.dirname(__file__), "migrations")
+        upgrade(directory=migrations_dir)
 
 
 def seed_db(app):

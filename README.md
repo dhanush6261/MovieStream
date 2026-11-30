@@ -202,24 +202,40 @@ MovieStream/
    # then edit .env and set a real SECRET_KEY
    ```
 
-5. **Run the app:**
+5. **Initialize the database:**
+
+   ```bash
+   # Applies every tracked database migration.
+   flask --app app initialize-instance
+
+   # For a first local demo setup, also create the sample catalog and
+   # configured development admin account.
+   flask --app app initialize-instance --with-demo-data --with-admin
+   ```
+
+6. **Run the app:**
 
    ```bash
    python app.py
    ```
 
-   On first run this creates `instance/moviestream.db` and seeds it with 6 sample movies — each with a real, playable demo video, trailer, and poster already in `static/movies/` and `static/posters/`.
+   The initialization command creates `instance/moviestream.db` and, when
+   `--with-demo-data` is selected, seeds six sample movies. Videos are stored
+   in `media/movies/` and served through authenticated streaming routes;
+   posters remain under `static/posters/`.
 
 6. Open **http://127.0.0.1:5000** in your browser.
 
-### Alternative: Flask CLI
+### Flask CLI
 
 ```bash
-export FLASK_ENV=development   # Windows: set FLASK_ENV=development
+export FLASK_ENV=development   # Windows PowerShell: $env:FLASK_ENV = "development"
 flask --app app run --debug
 ```
 
-(Note: the CLI path does not auto-seed the database — run `python app.py` at least once first.)
+Before the first CLI or WSGI run, explicitly apply migrations with
+`flask --app app initialize-instance`. Production deployments should use
+`flask --app app db upgrade`; do not seed demo data or a development admin.
 
 ## Database Migrations
 
