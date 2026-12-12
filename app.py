@@ -181,6 +181,30 @@ def register_cli_commands(app):
         if with_admin:
             click.echo("Default admin seed attempted.")
 
+    @app.cli.command("migrate-legacy-media")
+    @click.option(
+        "--dry-run",
+        is_flag=True,
+        help="Report the protected-media migration without changing files or database rows.",
+    )
+    def migrate_legacy_media_command(dry_run):
+        """Move legacy static movie/trailer files into protected media storage."""
+        from media import migrate_legacy_media
+
+        summary = migrate_legacy_media(app, dry_run=dry_run)
+        if summary["conflicts"]:
+            raise click.ClickException(
+                "Migration stopped: destination contains different file(s): "
+                + ", ".join(summary["conflicts"])
+            )
+
+        mode = "Dry run" if dry_run else "Migration"
+        click.echo(
+            f"{mode} complete: moved={summary['moved']}, "
+            f"duplicates_removed={summary['duplicates_removed']}, "
+            f"path_updates={summary['path_updates']}, skipped={summary['skipped']}."
+        )
+
 
 def register_context_processors(app):
     """Makes shared template globals available on every page without

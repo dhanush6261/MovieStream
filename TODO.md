@@ -4,7 +4,7 @@ This list is intentionally ordered by production impact. Check an item only when
 
 ## Critical
 
-- [ ] **T-02 Secure legacy media migration** — move every tracked or deployed video/trailer from `static/movies/` to `media/movies/`, reconcile database paths, and remove the legacy static-media serving path. Validate authenticated streaming, range requests, downloads, uploads, replacements, deletes, and library scanning after migration.
+- [x] **T-02 Secure legacy media migration** — tracked demo video/trailer files now live under protected `media/movies/`; the explicit `migrate-legacy-media` CLI provides dry-run, collision detection, resumable duplicate handling, and legacy database-path normalization. Authenticated streaming, HTTP range requests, downloads, deletion, upload-failure cleanup, and library scanning are covered by regression tests.
 - [ ] **T-03 Production configuration validation** — require an explicit PostgreSQL `DATABASE_URL`, strong `SECRET_KEY`, HTTPS-aware proxy configuration, and non-demo administrator credentials in production. Add startup/config tests for invalid production settings.
 - [ ] **T-04 Backup and recovery runbook** — define encrypted database/media backup, retention, restore verification, and rollback procedures; test a complete restore in a non-production environment.
 
@@ -27,6 +27,7 @@ This list is intentionally ordered by production impact. Check an item only when
 - [ ] **T-13 Streaming enhancements** — subtitles, multi-audio, quality selection, resumable uploads, and adaptive streaming evaluation.
 - [ ] **T-14 Social and catalog features** — reviews/comments moderation, series/episodes, richer discovery, and recommendation experiments.
 - [ ] **T-15 Third-party API strategy** — versioned API authentication, authorization scopes, documentation, quotas, and revocation before external-client access.
+- [ ] **T-16 Demo seed asset integrity** — supply the original `last-call-at-comet-diner` movie/trailer files or remove that unavailable demo seed entry. Do not substitute unrelated media.
 
 ## Completed
 

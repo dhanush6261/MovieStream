@@ -31,6 +31,7 @@ def make_config(tmp, **overrides):
         BCRYPT_LOG_ROUNDS = 4
         MEDIA_ROOT = tmp
         MOVIE_FOLDER = os.path.join(tmp, "movies")
+        LEGACY_MOVIE_FOLDER = os.path.join(tmp, "legacy-movies")
         POSTER_FOLDER = os.path.join(tmp, "posters")
         AVATAR_FOLDER = os.path.join(tmp, "avatars")
 
@@ -85,6 +86,13 @@ class AppTestCase(unittest.TestCase):
 
     def write_file(self, name, data):
         path = os.path.join(self.app.config["MOVIE_FOLDER"], name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def write_legacy_file(self, name, data):
+        path = os.path.join(self.app.config["LEGACY_MOVIE_FOLDER"], name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(data)
@@ -235,6 +243,78 @@ class LibraryScanTests(AppTestCase):
         self.login("admin")
         response = self.client.post("/api/movies/scan")
         self.assertEqual(response.get_json()["created_count"], 1)
+
+
+class ProtectedMediaTests(AppTestCase):
+    def test_video_stream_requires_login_and_reads_protected_storage(self):
+        legacy_static = self.client.get("/static/movies/movie.mp4")
+        self.assertEqual(legacy_static.status_code, 404)
+
+        anonymous = self.client.get(f"/watch/{self.movie_id}/video")
+        self.assertEqual(anonymous.status_code, 302)
+
+        self.login("user")
+        video = self.client.get(
+            f"/watch/{self.movie_id}/video", headers={"Range": "bytes=0-3"}
+        )
+        trailer = self.client.get(f"/watch/{self.movie_id}/trailer")
+        download = self.client.get(f"/watch/{self.movie_id}/download")
+
+        self.assertEqual(video.status_code, 206)
+        self.assertEqual(video.data, b"main")
+        self.assertEqual(trailer.status_code, 200)
+        self.assertEqual(trailer.data, b"trailer video")
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download.headers["Content-Disposition"])
+        video.close()
+        trailer.close()
+        download.close()
+
+
+class LegacyMediaMigrationTests(AppTestCase):
+    def test_dry_run_reports_changes_without_mutating_files_or_rows(self):
+        legacy_path = self.write_legacy_file("legacy.mp4", b"legacy video")
+        self.movie.video_path = "static/movies/legacy.mp4"
+        db.session.commit()
+
+        result = self.app.test_cli_runner().invoke(
+            args=["migrate-legacy-media", "--dry-run"]
+        )
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Dry run complete: moved=1", result.output)
+        self.assertTrue(os.path.exists(legacy_path))
+        self.assertFalse(os.path.exists(os.path.join(self.movie_folder, "legacy.mp4")))
+        self.assertEqual(db.session.get(Movie, self.movie_id).video_path, "static/movies/legacy.mp4")
+
+    def test_migration_moves_media_and_normalizes_legacy_database_paths(self):
+        self.write_legacy_file("legacy.mp4", b"legacy video")
+        self.write_legacy_file("legacy-trailer.mp4", b"legacy trailer")
+        self.movie.video_path = "static/movies/legacy.mp4"
+        self.movie.trailer_path = "media/movies/legacy-trailer.mp4"
+        db.session.commit()
+
+        result = self.app.test_cli_runner().invoke(args=["migrate-legacy-media"])
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Migration complete: moved=2", result.output)
+        self.assertTrue(os.path.exists(os.path.join(self.movie_folder, "legacy.mp4")))
+        self.assertTrue(os.path.exists(os.path.join(self.movie_folder, "legacy-trailer.mp4")))
+        movie = db.session.get(Movie, self.movie_id)
+        self.assertEqual(movie.video_path, "legacy.mp4")
+        self.assertEqual(movie.trailer_path, "legacy-trailer.mp4")
+
+    def test_migration_stops_before_changes_when_destination_conflicts(self):
+        self.write_legacy_file("collision.mp4", b"legacy video")
+        self.write_file("collision.mp4", b"different video")
+
+        result = self.app.test_cli_runner().invoke(args=["migrate-legacy-media"])
+
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("Migration stopped", result.output)
+        self.assertTrue(
+            os.path.exists(os.path.join(self.app.config["LEGACY_MOVIE_FOLDER"], "collision.mp4"))
+        )
 
 
 class UploadTests(AppTestCase):

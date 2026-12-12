@@ -15,6 +15,18 @@ static/posters/*
 !static/posters/.gitkeep
 media/movies/*
 !media/movies/.gitkeep
+# Small original demo clips are intentional repository fixtures. All other
+# media/movies content remains ignored as user-generated media.
+!media/movies/midnight-ledger.mp4
+!media/movies/midnight-ledger-trailer.mp4
+!media/movies/neon-horizon.mp4
+!media/movies/neon-horizon-trailer.mp4
+!media/movies/paper-kingdoms.mp4
+!media/movies/paper-kingdoms-trailer.mp4
+!media/movies/second-sunrise.mp4
+!media/movies/second-sunrise-trailer.mp4
+!media/movies/the-static-hour.mp4
+!media/movies/the-static-hour-trailer.mp4
 
 # Migrations working files (keep the migrations folder itself once created)
 *.pyo

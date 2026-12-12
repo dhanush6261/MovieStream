@@ -63,10 +63,10 @@ class Movie(db.Model):
     # to a generated placeholder in that case.
     poster_path = db.Column(db.String(255), nullable=True)
 
-    # Relative path under static/movies/ for the actual video file.
+    # Bare filename resolved under the protected media/movies/ directory.
     video_path = db.Column(db.String(255), nullable=True)
 
-    # Relative path under static/movies/ for an optional short trailer
+    # Bare filename in protected media/movies/ for an optional short trailer
     # clip. Nullable: not every upload includes a separate trailer.
     trailer_path = db.Column(db.String(255), nullable=True)
 
