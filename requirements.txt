@@ -6,3 +6,5 @@ Flask-Bcrypt==1.0.1
 Flask-WTF==1.2.1
 email_validator==2.2.0
 python-dotenv==1.0.1
+# PostgreSQL driver required when DATABASE_URL uses the production PostgreSQL configuration.
+psycopg[binary]>=3.1,<4

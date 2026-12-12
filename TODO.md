@@ -1,0 +1,34 @@
+# MovieStream Delivery TODO
+
+This list is intentionally ordered by production impact. Check an item only when its acceptance criteria and tests have been completed.
+
+## Critical
+
+- [ ] **T-02 Secure legacy media migration** — move every tracked or deployed video/trailer from `static/movies/` to `media/movies/`, reconcile database paths, and remove the legacy static-media serving path. Validate authenticated streaming, range requests, downloads, uploads, replacements, deletes, and library scanning after migration.
+- [ ] **T-03 Production configuration validation** — require an explicit PostgreSQL `DATABASE_URL`, strong `SECRET_KEY`, HTTPS-aware proxy configuration, and non-demo administrator credentials in production. Add startup/config tests for invalid production settings.
+- [ ] **T-04 Backup and recovery runbook** — define encrypted database/media backup, retention, restore verification, and rollback procedures; test a complete restore in a non-production environment.
+
+## High
+
+- [ ] **T-05 Security hardening** — add Content Security Policy, Referrer-Policy, Permissions-Policy, HSTS behind HTTPS, rate limiting for authentication/upload endpoints, and security-event audit logging.
+- [ ] **T-06 Authentication lifecycle** — add email verification, password-reset tokens with expiry and one-time use, and account/session revocation behavior.
+- [ ] **T-07 Database and media durability** — use PostgreSQL in staging, define media storage ownership, transaction/rollback rules, storage quotas, and a background-safe cleanup strategy.
+- [ ] **T-08 Automated delivery** — add CI for dependency installation, unit/integration tests, migration checks, formatting/linting, and security/dependency scanning; require checks before merge.
+
+## Medium
+
+- [ ] **T-09 Test coverage expansion** — cover upload validation, streaming ranges, download authorization, profile/avatar paths, admin mutations, failure recovery, and browser-level critical journeys.
+- [ ] **T-10 Observability** — add structured logs, error reporting, health/readiness endpoints, request metrics, and alerts for failed uploads, errors, and storage capacity.
+- [ ] **T-11 Performance and scale** — profile catalog/search queries, add indexes validated by query plans, configure caching, paginate admin pages, and move long media operations off request threads.
+- [ ] **T-12 Deployment packaging** — add Docker/Compose, production WSGI configuration, environment-specific deployment docs, and a staging deployment checklist.
+
+## Low / Product evolution
+
+- [ ] **T-13 Streaming enhancements** — subtitles, multi-audio, quality selection, resumable uploads, and adaptive streaming evaluation.
+- [ ] **T-14 Social and catalog features** — reviews/comments moderation, series/episodes, richer discovery, and recommendation experiments.
+- [ ] **T-15 Third-party API strategy** — versioned API authentication, authorization scopes, documentation, quotas, and revocation before external-client access.
+
+## Completed
+
+- [x] **T-01 Database migrations and explicit initialization** — Alembic baseline, explicit initialization CLI, and migration regression tests.
+- [x] **Current-state README refresh** — public documentation now reflects the application’s implemented functionality, setup, security model, and known limitations.
