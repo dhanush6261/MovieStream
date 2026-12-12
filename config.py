@@ -61,6 +61,15 @@ class BaseConfig:
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+
+    # Abuse protection. Limits are persisted in the application database so
+    # separately running web workers enforce the same window. The defaults
+    # deliberately allow normal use while making password spraying and
+    # expensive upload retries impractical.
+    AUTH_RATE_LIMIT_MAX_ATTEMPTS = int(os.environ.get("AUTH_RATE_LIMIT_MAX_ATTEMPTS", 5))
+    AUTH_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("AUTH_RATE_LIMIT_WINDOW_SECONDS", 15 * 60))
+    UPLOAD_RATE_LIMIT_MAX_ATTEMPTS = int(os.environ.get("UPLOAD_RATE_LIMIT_MAX_ATTEMPTS", 5))
+    UPLOAD_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("UPLOAD_RATE_LIMIT_WINDOW_SECONDS", 60 * 60))
     # These are used only by the explicit initialize-instance --with-admin
     # command. Application startup never creates an administrator.
     ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", DEMO_ADMIN_EMAIL)

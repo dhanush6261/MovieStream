@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Too Many Requests - MovieStream{% endblock %}
+
+{% block content %}
+<section class="error-page">
+    <h1>Too Many Requests</h1>
+    <p>Too many attempts were made from this connection. Please try again later{% if retry_after %} (about {{ retry_after }} seconds){% endif %}.</p>
+    <a class="btn btn-primary" href="{{ url_for('main.home') }}">Back to home</a>
+</section>
+{% endblock %}

@@ -261,6 +261,39 @@ class User(UserMixin, db.Model):
         return f"<User {self.username}>"
 
 
+class SecurityEvent(db.Model):
+    """Minimal, queryable audit trail for security-sensitive actions.
+
+    The source address is stored only as a keyed fingerprint. Passwords,
+    tokens, request bodies, and email addresses must never be written here.
+    """
+
+    __tablename__ = "security_events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_type = db.Column(db.String(80), nullable=False, index=True)
+    outcome = db.Column(db.String(32), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    source_fingerprint = db.Column(db.String(64), nullable=True, index=True)
+    request_path = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class RateLimitWindow(db.Model):
+    """A database-backed fixed-window counter for high-risk endpoints."""
+
+    __tablename__ = "rate_limit_windows"
+    __table_args__ = (
+        db.UniqueConstraint("scope", "subject_fingerprint", "window_started_at", name="uq_rate_limit_window"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    scope = db.Column(db.String(80), nullable=False, index=True)
+    subject_fingerprint = db.Column(db.String(64), nullable=False, index=True)
+    window_started_at = db.Column(db.DateTime, nullable=False, index=True)
+    request_count = db.Column(db.Integer, nullable=False, default=0)
+
+
 class Favorite(db.Model):
     """
     A user's "My List" entry, server-side and tied to their account.

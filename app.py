@@ -11,8 +11,9 @@ Or via Flask's own CLI:
 """
 
 import os
+import secrets
 
-from flask import Flask, render_template
+from flask import Flask, g, jsonify, make_response, render_template, request
 from flask_bcrypt import Bcrypt
 from flask_login import LoginManager
 from flask_migrate import Migrate
@@ -112,12 +113,73 @@ def create_app(config_object=None):
     # --- CLI commands -------------------------------------------------------
     register_cli_commands(app)
 
+    @app.before_request
+    def enforce_security_controls():
+        # A per-response nonce lets the one synchronous theme script remain
+        # inline without weakening script-src for every injected script.
+        g.csp_nonce = secrets.token_urlsafe(16)
+
+        limits = {
+            ("auth.login", "POST"): ("authentication", "AUTH"),
+            ("auth.register", "POST"): ("registration", "AUTH"),
+            ("movies.upload", "POST"): ("movie-upload", "UPLOAD"),
+            ("api.upload_movie", "POST"): ("api-movie-upload", "UPLOAD"),
+        }
+        limit = limits.get((request.endpoint, request.method))
+        if limit is None:
+            return None
+
+        scope, prefix = limit
+        from security import consume_rate_limit, record_security_event
+
+        allowed, retry_after = consume_rate_limit(
+            scope,
+            app.config[f"{prefix}_RATE_LIMIT_MAX_ATTEMPTS"],
+            app.config[f"{prefix}_RATE_LIMIT_WINDOW_SECONDS"],
+        )
+        if allowed:
+            return None
+
+        record_security_event("rate_limit.blocked", "blocked")
+        if request.path.startswith("/api/"):
+            response = jsonify({"error": "Too many requests. Please try again later."})
+        else:
+            response = make_response(render_template("errors/429.html", retry_after=retry_after))
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
     @app.after_request
     def set_security_headers(response):
-        # ponytail: no CSP yet -- inline scripts/onsubmit handlers would need
-        # nonces first. These two are free.
+        nonce = getattr(g, "csp_nonce", "")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "; ".join(
+                (
+                    "default-src 'self'",
+                    f"script-src 'self' 'nonce-{nonce}'",
+                    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                    "font-src 'self' https://fonts.gstatic.com",
+                    "img-src 'self' data:",
+                    "media-src 'self'",
+                    "connect-src 'self'",
+                    "object-src 'none'",
+                    "base-uri 'self'",
+                    "form-action 'self'",
+                    "frame-ancestors 'self'",
+                )
+            ),
+        )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+        )
+        if app.config.get("ENV_NAME") == "production" and request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
     return app
@@ -138,6 +200,12 @@ def register_error_handlers(app):
     def too_large(error):
         max_gb = app.config["MAX_CONTENT_LENGTH"] / (1024 ** 3)
         return render_template("errors/413.html", max_gb=max_gb), 413
+
+    @app.errorhandler(429)
+    def too_many_requests(error):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Too many requests. Please try again later."}), 429
+        return render_template("errors/429.html", retry_after=None), 429
 
     @app.errorhandler(500)
     def server_error(error):
@@ -245,6 +313,10 @@ def register_context_processors(app):
             return {"logout_form": LogoutForm()}
         except Exception:
             return {"logout_form": None}
+
+    @app.context_processor
+    def inject_csp_nonce():
+        return {"csp_nonce": getattr(g, "csp_nonce", "")}
 
 
 # Module-level app instance so `flask --app app run` and WSGI servers
