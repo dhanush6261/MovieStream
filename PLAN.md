@@ -37,7 +37,7 @@ SQLite locally / PostgreSQL in production
 
 **Goal:** remove direct public access to legacy media and make deployment configuration explicit.
 
-**Progress:** secure media migration and production configuration validation are complete; backup and recovery remains.
+**Progress:** secure media migration and production configuration validation are complete. The backup/recovery runbook and encrypted-artifact verifier are in place; a recorded non-production restore drill remains before this phase can close.
 
 1. [x] Complete secure migration from `static/movies/` to protected `media/movies/` storage.
 2. [x] Validate production configuration: PostgreSQL URL, secret key, secure cookies, trusted proxy/HTTPS assumptions, and administrator bootstrap process.
