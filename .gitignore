@@ -8,6 +8,15 @@ __pycache__/
 # Database
 instance/*.db
 
+# Operational backup artifacts can contain production data. Keep them outside
+# the repository; manifests, encrypted archives, and restore working folders
+# must never be committed.
+backups/
+restore-work/
+*.age
+*.dump
+*.tar
+
 # Uploads (user-generated content shouldn't be committed)
 uploads/*
 !uploads/.gitkeep

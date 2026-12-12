@@ -191,6 +191,20 @@ flask --app app migrate-legacy-media
 
 If a destination filename already exists with different bytes, the command stops before changing anything. Resolve the reported collision manually, then rerun it.
 
+### Backup and recovery
+
+MovieStream backups must capture the PostgreSQL database and protected
+`media/movies/` storage as one encrypted backup set. The operator procedure,
+retention policy, manifest format, restore drill, and rollback guidance are in
+[docs/backup-recovery-runbook.md](docs/backup-recovery-runbook.md). Before a
+production release, run and record a successful restore drill against an
+isolated non-production PostgreSQL environment. The included verifier checks
+that an encrypted backup set has both artifacts and matching SHA-256 hashes:
+
+```powershell
+python scripts/verify_backup.py <backup-directory>
+```
+
 ## API overview
 
 All JSON endpoints are under `/api`. State-changing browser requests include an `X-CSRFToken` header via `static/js/api.js`. Programmatic clients must provide a valid CSRF token when CSRF protection is enabled.
@@ -236,7 +250,7 @@ Run the available regression and migration test suite from the repository root:
 python -m unittest discover tests -v
 ```
 
-The current suite covers authorization, safe login redirects, production secret-key enforcement, migration initialization, JSON CSRF enforcement, movie/file deletion integrity, library scanning, and failed-upload cleanup.
+The current suite covers authorization, safe login redirects, production secret-key enforcement, migration initialization, JSON CSRF enforcement, movie/file deletion integrity, library scanning, failed-upload cleanup, and backup-manifest integrity validation.
 
 ## Known limitations and roadmap
 
@@ -247,7 +261,7 @@ The project is not production-ready yet. Planned work includes:
 - Password-reset emails and email verification.
 - Comments/reviews, subtitles, multi-audio support, quality selection, and series/episode modeling.
 - API authentication suitable for third-party clients.
-- Content Security Policy, rate limiting, broader security headers, audit logging, monitoring, and backup/recovery procedures.
+- A recorded non-production PostgreSQL restore drill for the documented backup/recovery procedure, plus Content Security Policy, rate limiting, broader security headers, audit logging, and monitoring.
 - Docker packaging, CI/CD, deployment documentation, and automated pull-request checks.
 - Expanded unit, integration, and end-to-end test coverage.
 
