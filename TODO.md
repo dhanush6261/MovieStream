@@ -5,7 +5,7 @@ This list is intentionally ordered by production impact. Check an item only when
 ## Critical
 
 - [x] **T-02 Secure legacy media migration** — tracked demo video/trailer files now live under protected `media/movies/`; the explicit `migrate-legacy-media` CLI provides dry-run, collision detection, resumable duplicate handling, and legacy database-path normalization. Authenticated streaming, HTTP range requests, downloads, deletion, upload-failure cleanup, and library scanning are covered by regression tests.
-- [ ] **T-03 Production configuration validation** — require an explicit PostgreSQL `DATABASE_URL`, strong `SECRET_KEY`, HTTPS-aware proxy configuration, and non-demo administrator credentials in production. Add startup/config tests for invalid production settings.
+- [x] **T-03 Production configuration validation** — production startup now fails closed without a PostgreSQL URL, 32+ character secret, secure HTTPS settings, valid trusted-proxy count, and explicit non-demo administrator bootstrap credentials. Forwarded headers are honored only behind the configured trusted proxy count; regression tests cover invalid and valid configurations.
 - [ ] **T-04 Backup and recovery runbook** — define encrypted database/media backup, retention, restore verification, and rollback procedures; test a complete restore in a non-production environment.
 
 ## High

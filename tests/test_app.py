@@ -145,13 +145,68 @@ class LoginRedirectTests(AppTestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_production_requires_secret_key(self):
-        class NoSecret(ProductionConfig):
-            SECRET_KEY = None
-            SQLALCHEMY_DATABASE_URI = "sqlite://"
+    @staticmethod
+    def production_config(**overrides):
+        class TestProductionConfig(ProductionConfig):
+            SECRET_KEY = "a" * 32
+            SQLALCHEMY_DATABASE_URI = "postgresql://moviestream:password@db.example/moviestream"
+            ADMIN_EMAIL = "operations@example.com"
+            ADMIN_PASSWORD = "use-a-real-secret-here"
+            TRUSTED_PROXY_COUNT = "1"
 
-        with self.assertRaises(RuntimeError):
-            create_app(NoSecret)
+        for key, value in overrides.items():
+            setattr(TestProductionConfig, key, value)
+        return TestProductionConfig
+
+    def test_production_requires_secret_key(self):
+        with self.assertRaisesRegex(RuntimeError, "SECRET_KEY"):
+            create_app(self.production_config(SECRET_KEY=None))
+
+    def test_production_rejects_unsafe_database_and_admin_defaults(self):
+        with self.assertRaisesRegex(RuntimeError, "DATABASE_URL"):
+            create_app(self.production_config(SQLALCHEMY_DATABASE_URI="sqlite://"))
+
+        with self.assertRaisesRegex(RuntimeError, "sample credentials"):
+            create_app(
+                self.production_config(
+                    SQLALCHEMY_DATABASE_URI="postgresql://user:password@localhost/moviestream"
+                )
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "ADMIN_EMAIL"):
+            create_app(self.production_config(ADMIN_EMAIL="admin@moviestream.com"))
+
+        with self.assertRaisesRegex(RuntimeError, "ADMIN_PASSWORD"):
+            create_app(self.production_config(ADMIN_PASSWORD="admin123"))
+
+    def test_production_rejects_invalid_proxy_configuration(self):
+        with self.assertRaisesRegex(RuntimeError, "TRUSTED_PROXY_COUNT"):
+            create_app(self.production_config(TRUSTED_PROXY_COUNT="one"))
+
+    def test_valid_production_configuration_uses_trusted_proxy_middleware(self):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        # These are configuration tests, not PostgreSQL connectivity tests.
+        # The production driver is installed in deployable environments from
+        # requirements.txt; bypass engine creation here to verify startup
+        # validation without requiring a local PostgreSQL driver/server.
+        with mock.patch("app.db.init_app"):
+            app = create_app(self.production_config())
+
+        self.assertTrue(app.config["SESSION_COOKIE_SECURE"])
+        self.assertEqual(app.config["PREFERRED_URL_SCHEME"], "https")
+        self.assertIsInstance(app.wsgi_app, ProxyFix)
+
+    def test_production_initialize_command_rejects_demo_catalog(self):
+        with mock.patch("app.db.init_app"):
+            app = create_app(self.production_config(TRUSTED_PROXY_COUNT="0"))
+
+        result = app.test_cli_runner().invoke(
+            args=["initialize-instance", "--with-demo-data"]
+        )
+
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("Demo data cannot be seeded in production", result.output)
 
 
 class MigrationTests(unittest.TestCase):

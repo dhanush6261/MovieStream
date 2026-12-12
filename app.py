@@ -17,8 +17,9 @@ from flask_bcrypt import Bcrypt
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from config import get_config
+from config import get_config, validate_production_config
 from database import db, init_db
 
 # Created at module level (not inside create_app) so other modules can
@@ -40,11 +41,23 @@ def create_app(config_object=None):
     between them.
     """
     app = Flask(__name__)
-    app.config.from_object(config_object or get_config())
+    selected_config = config_object or get_config()
+    app.config.from_object(selected_config)
 
-    if not app.config.get("SECRET_KEY"):
-        # Production has no fallback key on purpose: a guessable key lets
-        # anyone forge session cookies (including an admin's).
+    if app.config.get("ENV_NAME") == "production":
+        validate_production_config(app.config)
+        trusted_proxy_count = int(app.config["TRUSTED_PROXY_COUNT"])
+        if trusted_proxy_count:
+            # Honor forwarding headers only from the exact number of trusted
+            # proxies configured by the deployer. This prevents clients from
+            # spoofing HTTPS or host information directly.
+            app.wsgi_app = ProxyFix(
+                app.wsgi_app,
+                x_for=trusted_proxy_count,
+                x_proto=trusted_proxy_count,
+                x_host=trusted_proxy_count,
+            )
+    elif not app.config.get("SECRET_KEY"):
         raise RuntimeError("SECRET_KEY is not set. Set it in the environment or .env.")
 
     # --- Extensions -----------------------------------------------------
@@ -163,6 +176,9 @@ def register_cli_commands(app):
     def initialize_instance(with_demo_data, with_admin):
         """Apply migrations and optionally seed a local development instance."""
         from database import seed_admin_user, seed_db
+
+        if app.config.get("ENV_NAME") == "production" and with_demo_data:
+            raise click.UsageError("Demo data cannot be seeded in production.")
 
         # The SQLite development database lives under instance/.  Creating the
         # directory is harmless for PostgreSQL and keeps a first local setup
