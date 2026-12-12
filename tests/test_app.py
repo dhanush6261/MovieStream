@@ -13,11 +13,12 @@ import unittest
 from unittest import mock
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import inspect
 from werkzeug.datastructures import FileStorage
 
 from app import create_app
 from config import BaseConfig, ProductionConfig
-from database import db
+from database import db, init_db
 from models import Favorite, Genre, Language, Movie, User
 
 
@@ -143,6 +144,53 @@ class ConfigTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             create_app(NoSecret)
+
+
+class MigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        database_path = os.path.join(self.tmp, "migrated.db")
+        self.app = create_app(
+            make_config(
+                self.tmp,
+                SQLALCHEMY_DATABASE_URI=f"sqlite:///{database_path}",
+            )
+        )
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_initial_migration_creates_the_current_schema(self):
+        init_db(self.app)
+
+        with self.app.app_context():
+            tables = set(inspect(db.engine).get_table_names())
+
+        self.assertTrue(
+            {
+                "alembic_version",
+                "favorites",
+                "genres",
+                "languages",
+                "movies",
+                "ratings",
+                "users",
+                "watch_history",
+            }.issubset(tables)
+        )
+
+    def test_initialize_instance_command_is_idempotent(self):
+        runner = self.app.test_cli_runner()
+
+        first = runner.invoke(args=["initialize-instance"])
+        second = runner.invoke(args=["initialize-instance"])
+
+        self.assertEqual(first.exit_code, 0, first.output)
+        self.assertEqual(second.exit_code, 0, second.output)
+        self.assertIn("Database migrations applied successfully.", first.output)
 
 
 class CsrfTests(AppTestCase):

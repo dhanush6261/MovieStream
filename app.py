@@ -19,7 +19,7 @@ from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
 
 from config import get_config
-from database import db, init_db, migrate_movies_out_of_static, seed_admin_user, seed_db
+from database import db, init_db
 
 # Created at module level (not inside create_app) so other modules can
 # do `from app import bcrypt` / `from app import login_manager` without
@@ -149,6 +149,38 @@ def register_cli_commands(app):
         db.session.commit()
         click.echo(f"'{user.username}' ({user.email}) is now an admin.")
 
+    @app.cli.command("initialize-instance")
+    @click.option(
+        "--with-demo-data",
+        is_flag=True,
+        help="Seed the local demo catalog after applying migrations.",
+    )
+    @click.option(
+        "--with-admin",
+        is_flag=True,
+        help="Seed the configured development admin after applying migrations.",
+    )
+    def initialize_instance(with_demo_data, with_admin):
+        """Apply migrations and optionally seed a local development instance."""
+        from database import seed_admin_user, seed_db
+
+        # The SQLite development database lives under instance/.  Creating the
+        # directory is harmless for PostgreSQL and keeps a first local setup
+        # explicit instead of hiding schema work in application startup.
+        os.makedirs(app.instance_path, exist_ok=True)
+        init_db(app)
+
+        if with_demo_data:
+            seed_db(app)
+        if with_admin:
+            seed_admin_user(app)
+
+        click.echo("Database migrations applied successfully.")
+        if with_demo_data:
+            click.echo("Demo catalog seeded.")
+        if with_admin:
+            click.echo("Default admin seed attempted.")
+
 
 def register_context_processors(app):
     """Makes shared template globals available on every page without
@@ -181,12 +213,4 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    # Make sure the instance/ folder exists for the SQLite file.
-    os.makedirs(os.path.join(os.path.dirname(__file__), "instance"), exist_ok=True)
-
-    init_db(app)
-    migrate_movies_out_of_static(app)
-    seed_db(app)
-    seed_admin_user(app)
-
     app.run(debug=app.config.get("DEBUG", True))
