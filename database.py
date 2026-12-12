@@ -44,7 +44,7 @@ def seed_db(app):
     (e.g. on every app start) never creates duplicates.
 
     The seeded movies reference real, playable files bundled under
-    static/movies/ and static/posters/ (short original demo clips
+    media/movies/ and static/posters/ (short original demo clips
     generated for this project -- not real film content, since actual
     copyrighted movies obviously can't be shipped in the repo). This
     means Play/Trailer/My List all work against genuine files out of
@@ -225,47 +225,3 @@ def seed_admin_user(app):
         admin.set_password(password)
         db.session.add(admin)
         db.session.commit()
-
-
-def migrate_movies_out_of_static(app):
-    """
-    Security fix: movie/trailer files used to live under static/movies/,
-    which Flask serves to anyone with zero authentication -- any video
-    was reachable at a guessable public URL regardless of login. They
-    now live under media/movies/ (outside static/), served only through
-    the login-gated /watch/... routes.
-
-    This one-time migration moves any files still sitting in the old
-    static/movies/ location over to the new media/movies/ folder, so
-    existing installs (movies already uploaded before this fix) keep
-    working without needing to be re-uploaded. Database rows are
-    unaffected -- video_path/trailer_path only ever stored the bare
-    filename, never the folder, so no DB changes are needed.
-
-    Idempotent: safe to call on every startup. Does nothing once the
-    old folder is empty (already migrated, or a fresh install that
-    never had the old folder).
-    """
-    import os
-    import shutil
-
-    old_folder = os.path.join(os.path.dirname(__file__), "static", "movies")
-    new_folder = app.config["MOVIE_FOLDER"]
-
-    if not os.path.isdir(old_folder):
-        return  # Fresh install, nothing to migrate.
-
-    os.makedirs(new_folder, exist_ok=True)
-    moved = 0
-    for filename in os.listdir(old_folder):
-        if filename == ".gitkeep":
-            continue
-        old_path = os.path.join(old_folder, filename)
-        new_path = os.path.join(new_folder, filename)
-        if os.path.isfile(old_path) and not os.path.exists(new_path):
-            shutil.move(old_path, new_path)
-            moved += 1
-
-    if moved:
-        print(f"[migrate_movies_out_of_static] Moved {moved} file(s) from "
-              f"static/movies/ to media/movies/ (now access-controlled).")

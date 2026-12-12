@@ -45,6 +45,9 @@ class BaseConfig:
     POSTER_FOLDER = os.path.join(BASE_DIR, "static", "posters")
     MEDIA_ROOT = os.path.join(BASE_DIR, "media")
     MOVIE_FOLDER = os.path.join(MEDIA_ROOT, "movies")
+    # Legacy location used by releases before protected media storage was
+    # introduced. It is only read by the explicit migration CLI command.
+    LEGACY_MOVIE_FOLDER = os.path.join(BASE_DIR, "static", "movies")
     AVATAR_FOLDER = os.path.join(BASE_DIR, "static", "avatars")
     ALLOWED_VIDEO_EXTENSIONS = {"mp4", "webm", "mov", "mkv"}
     ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}

@@ -174,6 +174,20 @@ flask --app app db upgrade
 
 For production deployment, run `flask --app app db upgrade` as a deliberate deployment step. Do not seed demo data or a development admin in production.
 
+### Migrating legacy media
+
+Older installations can still contain movie and trailer files under `static/movies/`. Move them explicitly before deployment; the command performs no migration during web-app startup.
+
+```powershell
+# Inspect planned file moves and legacy database-path normalization first.
+flask --app app migrate-legacy-media --dry-run
+
+# Move safe files into media/movies/ and normalize stored legacy paths.
+flask --app app migrate-legacy-media
+```
+
+If a destination filename already exists with different bytes, the command stops before changing anything. Resolve the reported collision manually, then rerun it.
+
 ## API overview
 
 All JSON endpoints are under `/api`. State-changing browser requests include an `X-CSRFToken` header via `static/js/api.js`. Programmatic clients must provide a valid CSRF token when CSRF protection is enabled.
@@ -223,7 +237,8 @@ The current suite covers authorization, safe login redirects, production secret-
 
 The project is not production-ready yet. Planned work includes:
 
-- Completing secure migration away from legacy `static/movies` artifacts.
+- Running the explicit `flask --app app migrate-legacy-media` command on deployments that still have legacy `static/movies` artifacts.
+- Supplying the missing `last-call-at-comet-diner` demo media or removing that seed entry; no replacement media is fabricated by the application.
 - Password-reset emails and email verification.
 - Comments/reviews, subtitles, multi-audio support, quality selection, and series/episode modeling.
 - API authentication suitable for third-party clients.
