@@ -149,11 +149,12 @@ Open <http://127.0.0.1:5000>.
 | Variable | Purpose | Required |
 | --- | --- | --- |
 | `FLASK_ENV` | Selects `development` or `production` configuration. | No; defaults to `development`. |
-| `SECRET_KEY` | Secures Flask sessions and CSRF tokens. | Yes in production. |
+| `SECRET_KEY` | Secures Flask sessions and CSRF tokens; must be at least 32 characters. | Yes in production. |
 | `DEV_DATABASE_URL` | Optional local development database URL. | No. |
-| `DATABASE_URL` | Production database URL; PostgreSQL is the intended production backend. | Yes in production. |
-| `ADMIN_EMAIL` | Email used by the optional development-admin seed operation. | No. |
-| `ADMIN_PASSWORD` | Password used by `--with-admin`; required outside debug mode. | Required for production-like admin seeding. |
+| `DATABASE_URL` | Production PostgreSQL URL. Placeholder/sample URLs and non-PostgreSQL URLs are rejected. | Yes in production. |
+| `TRUSTED_PROXY_COUNT` | Exact number of trusted reverse proxies. Enables forwarded HTTPS/host handling only when greater than zero. | Yes; use `0` for direct HTTPS. |
+| `ADMIN_EMAIL` | Email used by the explicit `--with-admin` seed operation. It must not be the demo address in production. | Yes in production. |
+| `ADMIN_PASSWORD` | Password used by `--with-admin`; demo/default password is rejected in production. | Yes in production. |
 | `MAX_UPLOAD_SIZE_GB` | Maximum movie upload request size in GB; default is 20. | No. |
 
 Never commit `.env`, credentials, production database URLs, or user-uploaded media.
@@ -172,7 +173,9 @@ flask --app app db migrate -m "describe schema change"
 flask --app app db upgrade
 ```
 
-For production deployment, run `flask --app app db upgrade` as a deliberate deployment step. Do not seed demo data or a development admin in production.
+For production deployment, run `flask --app app db upgrade` as a deliberate deployment step. Production startup fails
+closed unless its PostgreSQL URL, 32+ character secret, HTTPS cookie settings, trusted-proxy count, and non-demo admin
+bootstrap credentials are configured. Do not seed demo data in production.
 
 ### Migrating legacy media
 
@@ -216,7 +219,9 @@ Unauthenticated API requests requiring a login return JSON `401`; non-administra
 ## Security model
 
 - Bcrypt password hashes, Flask-Login sessions, HTTP-only session cookies, and `SameSite=Lax` cookies.
-- Production configuration refuses to start without `SECRET_KEY` and enables secure cookies.
+- Production configuration fails closed without a strong secret, a real PostgreSQL URL, non-demo administrator bootstrap
+  credentials, secure cookies, and explicit trusted-proxy configuration; it uses HTTPS URLs and applies forwarding
+  headers only when the configured proxy count is trusted.
 - CSRF protection on forms and state-changing API requests.
 - Server-side authorization for administrator actions and protected media routes.
 - Stored media is outside `static/`; movie and trailer bytes are delivered only through authenticated routes.

@@ -18,10 +18,15 @@ from datetime import timedelta
 # Absolute path to the project root, used to build the SQLite file path.
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
+MINIMUM_SECRET_KEY_LENGTH = 32
+DEMO_ADMIN_EMAIL = "admin@moviestream.com"
+DEMO_ADMIN_PASSWORD = "admin123"
+
 
 class BaseConfig:
     """Settings shared by every environment."""
 
+    ENV_NAME = "development"
     # Flask-WTF / session security
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
     WTF_CSRF_ENABLED = True
@@ -56,6 +61,10 @@ class BaseConfig:
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    # These are used only by the explicit initialize-instance --with-admin
+    # command. Application startup never creates an administrator.
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", DEMO_ADMIN_EMAIL)
+    ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 
 
 class DevelopmentConfig(BaseConfig):
@@ -72,12 +81,18 @@ class ProductionConfig(BaseConfig):
     """Production: PostgreSQL, secure cookies, debug off."""
 
     DEBUG = False
-    # No fallback: create_app() refuses to start without a real key.
+    ENV_NAME = "production"
+    # Production has no safe fallbacks. create_app() validates all of these
+    # before extensions or request handlers are initialized.
     SECRET_KEY = os.environ.get("SECRET_KEY")
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        "DATABASE_URL", "postgresql://user:password@localhost:5432/moviestream"
-    )
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL")
     SESSION_COOKIE_SECURE = True
+    PREFERRED_URL_SCHEME = "https"
+    # Number of reverse proxies directly in front of the app. Keep at zero for
+    # direct HTTPS; set it explicitly for a trusted proxy deployment.
+    TRUSTED_PROXY_COUNT = os.environ.get("TRUSTED_PROXY_COUNT", "0")
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL")
+    ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 
 
 # Maps the FLASK_ENV value to the config class that should be loaded.
@@ -89,5 +104,51 @@ config_by_name = {
 
 def get_config():
     """Return the config class matching FLASK_ENV (defaults to development)."""
-    env = os.environ.get("FLASK_ENV", "development")
-    return config_by_name.get(env, DevelopmentConfig)
+    env = os.environ.get("FLASK_ENV", "development").lower()
+    try:
+        return config_by_name[env]
+    except KeyError as error:
+        raise RuntimeError(
+            "FLASK_ENV must be either 'development' or 'production'."
+        ) from error
+
+
+def validate_production_config(config):
+    """Fail closed when a deployment has incomplete or unsafe settings."""
+    errors = []
+    secret_key = config.get("SECRET_KEY")
+    database_url = config.get("SQLALCHEMY_DATABASE_URI")
+    admin_email = (config.get("ADMIN_EMAIL") or "").strip().lower()
+    admin_password = config.get("ADMIN_PASSWORD") or ""
+
+    if not isinstance(secret_key, str) or len(secret_key) < MINIMUM_SECRET_KEY_LENGTH:
+        errors.append(f"SECRET_KEY must be at least {MINIMUM_SECRET_KEY_LENGTH} characters.")
+    if secret_key == "dev-secret-key-change-me":
+        errors.append("SECRET_KEY must not use the development default.")
+
+    if not isinstance(database_url, str) or not database_url.strip():
+        errors.append("DATABASE_URL must be set in production.")
+    elif not database_url.startswith(("postgresql://", "postgresql+", "postgres://")):
+        errors.append("DATABASE_URL must use a PostgreSQL connection URL in production.")
+    elif "user:password@" in database_url:
+        errors.append("DATABASE_URL must not use the sample credentials.")
+
+    if config.get("SESSION_COOKIE_SECURE") is not True:
+        errors.append("SESSION_COOKIE_SECURE must be enabled in production.")
+    if config.get("PREFERRED_URL_SCHEME") != "https":
+        errors.append("PREFERRED_URL_SCHEME must be 'https' in production.")
+
+    try:
+        trusted_proxy_count = int(config.get("TRUSTED_PROXY_COUNT", 0))
+        if trusted_proxy_count < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        errors.append("TRUSTED_PROXY_COUNT must be a non-negative integer.")
+
+    if not admin_email or admin_email == DEMO_ADMIN_EMAIL:
+        errors.append("ADMIN_EMAIL must be an explicit, non-demo email in production.")
+    if not admin_password or admin_password == DEMO_ADMIN_PASSWORD:
+        errors.append("ADMIN_PASSWORD must be an explicit, non-demo password in production.")
+
+    if errors:
+        raise RuntimeError("Invalid production configuration: " + " ".join(errors))
