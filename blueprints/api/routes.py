@@ -22,6 +22,8 @@ Endpoints:
                                       guest's localStorage list onto the account right after login
 """
 
+import math
+
 from flask import current_app, jsonify, request
 from flask_login import current_user, login_required
 
@@ -38,6 +40,51 @@ from database import db
 from media import allowed_image, allowed_video
 from models import Favorite, Genre, Language, Movie, Rating, WatchHistory
 from security import record_security_event
+
+
+def _json_object():
+    """Return a JSON object or a consistent client-error response."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, (jsonify({"error": "Request body must be a JSON object."}), 400)
+    return data, None
+
+
+def _json_boolean(value):
+    """Accept JSON booleans only; ``bool('false')`` is unexpectedly true."""
+    if not isinstance(value, bool):
+        raise ValueError("must be a boolean")
+    return value
+
+
+def _positive_integer(value):
+    """Accept integer identifiers without treating JSON booleans as IDs."""
+    if isinstance(value, bool):
+        raise ValueError("must be an integer")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("must be an integer") from None
+    if parsed < 1 or str(parsed) != str(value).strip():
+        raise ValueError("must be a positive integer")
+    return parsed
+
+
+def _json_integer(value):
+    """Accept JSON integers without accepting booleans or decimal strings."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("must be an integer")
+    return value
+
+
+def _json_number(value):
+    """Accept a finite JSON number without accepting booleans."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("must be a number")
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("must be finite")
+    return value
 
 
 @api_bp.route("/movies")
@@ -57,7 +104,10 @@ def list_movies():
 def search_movies():
     """Lightweight endpoint for the navbar's live search dropdown."""
     query = build_movie_query(request.args)
-    limit = min(request.args.get("limit", 8, type=int), 20)
+    limit = request.args.get("limit", 8, type=int)
+    if limit is None:
+        limit = 8
+    limit = max(1, min(limit, 20))
     movies = query.limit(limit).all()
     return jsonify({"movies": [m.to_dict() for m in movies]})
 
@@ -139,31 +189,45 @@ def upload_movie():
 @admin_required
 def update_movie(movie_id):
     movie = Movie.query.get_or_404(movie_id)
-    data = request.get_json(silent=True) or {}
+    data, error = _json_object()
+    if error:
+        return error
 
     editable_fields = {
         "title": str,
         "description": str,
-        "release_year": int,
-        "runtime_minutes": int,
-        "rating": float,
-        "genre_id": int,
-        "language_id": int,
-        "is_trending": bool,
-        "is_featured": bool,
+        "release_year": _json_integer,
+        "runtime_minutes": _json_integer,
+        "rating": _json_number,
+        "genre_id": _positive_integer,
+        "language_id": _positive_integer,
+        "is_trending": _json_boolean,
+        "is_featured": _json_boolean,
     }
 
+    updates = {}
     for field, caster in editable_fields.items():
         if field in data:
             try:
-                setattr(movie, field, caster(data[field]))
+                updates[field] = caster(data[field])
             except (TypeError, ValueError):
                 return jsonify({"error": f"Invalid value for '{field}'."}), 400
 
-    if "genre_id" in data and Genre.query.get(movie.genre_id) is None:
+    if "genre_id" in updates and Genre.query.get(updates["genre_id"]) is None:
         return jsonify({"error": "genre_id does not exist."}), 400
-    if "language_id" in data and Language.query.get(movie.language_id) is None:
+    if "language_id" in updates and Language.query.get(updates["language_id"]) is None:
         return jsonify({"error": "language_id does not exist."}), 400
+    if "release_year" in updates and not 1888 <= updates["release_year"] <= 2100:
+        return jsonify({"error": "release_year must be between 1888 and 2100."}), 400
+    if "runtime_minutes" in updates and not 0 <= updates["runtime_minutes"] <= 1000:
+        return jsonify({"error": "runtime_minutes must be between 0 and 1000."}), 400
+    if "rating" in updates and not 0 <= updates["rating"] <= 10:
+        return jsonify({"error": "rating must be between 0 and 10."}), 400
+
+    # Validate the complete request before changing the ORM object. This
+    # keeps rejected PATCH requests atomic even if the session is later used.
+    for field, value in updates.items():
+        setattr(movie, field, value)
 
     db.session.commit()
     return jsonify(movie.to_dict())
@@ -237,7 +301,9 @@ def get_movie_rating(movie_id):
 def submit_movie_rating(movie_id):
     movie = Movie.query.get_or_404(movie_id)
 
-    data = request.get_json(silent=True) or {}
+    data, error = _json_object()
+    if error:
+        return error
     rating_value = data.get("rating")
 
     try:
@@ -351,7 +417,9 @@ def save_watch_history(movie_id):
     """Create or update the current user's watching progress."""
     movie = Movie.query.get_or_404(movie_id)
 
-    data = request.get_json(silent=True) or {}
+    data, error = _json_object()
+    if error:
+        return error
 
     progress = data.get("progress_seconds")
     duration = data.get("duration_seconds")
@@ -362,6 +430,11 @@ def save_watch_history(movie_id):
     except (TypeError, ValueError):
         return jsonify({
             "error": "progress_seconds and duration_seconds must be numbers."
+        }), 400
+
+    if not math.isfinite(progress) or not math.isfinite(duration):
+        return jsonify({
+            "error": "progress_seconds and duration_seconds must be finite numbers."
         }), 400
 
     if progress < 0:
@@ -377,12 +450,10 @@ def save_watch_history(movie_id):
     if duration > 0 and progress > duration:
         progress = duration
 
-    completed = bool(data.get("completed", False))
-
-    # Automatically mark the movie completed when the user reaches
-    # at least 95% of the available duration.
-    if duration > 0 and progress >= duration * 0.95:
-        completed = True
+    try:
+        completed = _json_boolean(data.get("completed", False))
+    except ValueError:
+        return jsonify({"error": "completed must be a boolean."}), 400
 
     history = WatchHistory.query.filter_by(
         user_id=current_user.id,
@@ -477,10 +548,13 @@ def list_favorites():
 @api_bp.route("/favorites", methods=["POST"])
 @login_required
 def add_favorite():
-    data = request.get_json(silent=True) or {}
-    movie_id = data.get("movie_id")
-    if not movie_id:
-        return jsonify({"error": "movie_id is required."}), 400
+    data, error = _json_object()
+    if error:
+        return error
+    try:
+        movie_id = _positive_integer(data.get("movie_id"))
+    except ValueError:
+        return jsonify({"error": "movie_id must be a positive integer."}), 400
     if Movie.query.get(movie_id) is None:
         return jsonify({"error": "Movie not found."}), 404
 
@@ -510,10 +584,17 @@ def sync_favorites():
     guest's localStorage "My List" onto their new account instead of
     silently losing it.
     """
-    data = request.get_json(silent=True) or {}
+    data, error = _json_object()
+    if error:
+        return error
     movie_ids = data.get("movie_ids", [])
     if not isinstance(movie_ids, list):
         return jsonify({"error": "movie_ids must be a list."}), 400
+
+    try:
+        movie_ids = {_positive_integer(movie_id) for movie_id in movie_ids}
+    except ValueError:
+        return jsonify({"error": "movie_ids must contain positive integers."}), 400
 
     existing_ids = {
         f.movie_id

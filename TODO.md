@@ -33,3 +33,4 @@ This list is intentionally ordered by production impact. Check an item only when
 
 - [x] **T-01 Database migrations and explicit initialization** — Alembic baseline, explicit initialization CLI, and migration regression tests.
 - [x] **Current-state README refresh** — public documentation now reflects the application’s implemented functionality, setup, security model, and known limitations.
+- [x] **API input-validation regression fixes** — catalog pagination/search safely handle malformed limits, JSON booleans and identifiers are validated explicitly, rejected movie updates remain atomic, and watch completion is recorded only when the client explicitly reports it.
