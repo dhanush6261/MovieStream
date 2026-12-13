@@ -30,6 +30,7 @@ SQLite locally / PostgreSQL in production
 - Use tracked Alembic migrations for every schema change; never use application startup to create or migrate tables.
 - Keep the README, TODO, plan, dependency manifest, and contributor guidance synchronized with implementation.
 - Run the regression suite and `git diff --check` before each pull request.
+- Treat malformed API input as a client error, never as an unhandled server error; validate a complete mutation before changing persistent state.
 
 **Exit criteria:** a fresh Windows setup can migrate, optionally seed local demo data, run tests, and start the application using documented commands.
 

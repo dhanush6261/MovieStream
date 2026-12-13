@@ -72,7 +72,17 @@ def build_movie_query(args):
 
 
 def paginate(query, args, default_per_page=24, max_per_page=100):
+    # Flask returns None for an invalid typed query parameter.  Passing that
+    # through to SQLAlchemy used to turn a harmless URL such as
+    # ``?page=oops`` into a 500 response.
     page = args.get("page", 1, type=int)
-    per_page = min(args.get("per_page", default_per_page, type=int), max_per_page)
+    per_page = args.get("per_page", default_per_page, type=int)
+
+    if page is None or page < 1:
+        page = 1
+    if per_page is None:
+        per_page = default_per_page
+    per_page = max(1, min(per_page, max_per_page))
+
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     return pagination

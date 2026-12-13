@@ -132,6 +132,71 @@ class ApiAuthorizationTests(AppTestCase):
         self.assertEqual(response.get_json()["title"], "New")
 
 
+class ApiInputValidationTests(AppTestCase):
+    def test_invalid_pagination_and_search_limits_use_safe_defaults(self):
+        movies = self.client.get("/api/movies?page=invalid&per_page=invalid")
+        search = self.client.get("/api/movies/search?limit=invalid")
+
+        self.assertEqual(movies.status_code, 200)
+        self.assertEqual(movies.get_json()["page"], 1)
+        self.assertEqual(movies.get_json()["per_page"], 24)
+        self.assertEqual(search.status_code, 200)
+
+    def test_patch_rejects_non_boolean_without_mutating_movie(self):
+        self.login("admin")
+        response = self.client.patch(
+            f"/api/movies/{self.movie_id}",
+            json={"title": "Should not persist", "is_featured": "false"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(db.session.get(Movie, self.movie_id).title, "Test Movie")
+        self.assertFalse(db.session.get(Movie, self.movie_id).is_featured)
+
+    def test_patch_rejects_invalid_numeric_metadata_without_mutating_movie(self):
+        self.login("admin")
+        response = self.client.patch(
+            f"/api/movies/{self.movie_id}",
+            json={"title": "Should not persist", "rating": float("nan")},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        movie = db.session.get(Movie, self.movie_id)
+        self.assertEqual(movie.title, "Test Movie")
+        self.assertEqual(movie.rating, 0.0)
+
+    def test_watch_history_requires_finite_numbers_and_boolean_completion(self):
+        self.login("user")
+        invalid_completion = self.client.post(
+            f"/api/movies/{self.movie_id}/watch-history",
+            json={"progress_seconds": 89, "duration_seconds": 90, "completed": "false"},
+        )
+        non_finite = self.client.post(
+            f"/api/movies/{self.movie_id}/watch-history",
+            json={"progress_seconds": float("inf"), "duration_seconds": 90, "completed": False},
+        )
+        valid_near_end = self.client.post(
+            f"/api/movies/{self.movie_id}/watch-history",
+            json={"progress_seconds": 89, "duration_seconds": 90, "completed": False},
+        )
+
+        self.assertEqual(invalid_completion.status_code, 400)
+        self.assertEqual(non_finite.status_code, 400)
+        self.assertEqual(valid_near_end.status_code, 200)
+        self.assertFalse(valid_near_end.get_json()["completed"])
+
+    def test_favorite_endpoints_reject_invalid_identifiers(self):
+        self.login("user")
+        invalid_favorite = self.client.post("/api/favorites", json={"movie_id": "nope"})
+        invalid_sync = self.client.post(
+            "/api/favorites/sync", json={"movie_ids": [self.movie_id, False]}
+        )
+
+        self.assertEqual(invalid_favorite.status_code, 400)
+        self.assertEqual(invalid_sync.status_code, 400)
+        self.assertEqual(Favorite.query.count(), 0)
+
+
 class LoginRedirectTests(AppTestCase):
     def test_rejects_external_next_urls(self):
         for evil in ("//evil.com", "/\\evil.com", "https://evil.com"):
