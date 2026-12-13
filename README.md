@@ -156,6 +156,8 @@ Open <http://127.0.0.1:5000>.
 | `ADMIN_EMAIL` | Email used by the explicit `--with-admin` seed operation. It must not be the demo address in production. | Yes in production. |
 | `ADMIN_PASSWORD` | Password used by `--with-admin`; demo/default password is rejected in production. | Yes in production. |
 | `MAX_UPLOAD_SIZE_GB` | Maximum movie upload request size in GB; default is 20. | No. |
+| `AUTH_RATE_LIMIT_MAX_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Maximum login/registration attempts per source-address fingerprint and fixed window; defaults to 5 / 900 seconds. | No. |
+| `UPLOAD_RATE_LIMIT_MAX_ATTEMPTS` / `UPLOAD_RATE_LIMIT_WINDOW_SECONDS` | Maximum protected upload attempts per source-address fingerprint and fixed window; defaults to 5 / 3600 seconds. | No. |
 
 Never commit `.env`, credentials, production database URLs, or user-uploaded media.
 
@@ -240,7 +242,10 @@ Unauthenticated API requests requiring a login return JSON `401`; non-administra
 - Server-side authorization for administrator actions and protected media routes.
 - Stored media is outside `static/`; movie and trailer bytes are delivered only through authenticated routes.
 - Upload extension allowlists, secure generated filenames, hash-based duplicate detection, and cleanup on failed media/database operations.
-- Custom 403, 404, 413, and 500 pages plus `X-Content-Type-Options` and `X-Frame-Options` response headers.
+- Nonce-based Content Security Policy, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`, and `X-Frame-Options` response headers. HSTS is emitted only for secure production requests.
+- Database-backed rate limiting for login, registration, and administrator upload endpoints. Limits key on a keyed source-address fingerprint, so raw source addresses are not stored.
+- Queryable security audit events for authentication, rate-limit blocks, and upload outcomes. Audit records intentionally exclude passwords, tokens, request bodies, email addresses, and raw IP addresses.
+- Custom 403, 404, 413, 429, and 500 pages.
 
 ## Tests
 
@@ -250,7 +255,7 @@ Run the available regression and migration test suite from the repository root:
 python -m unittest discover tests -v
 ```
 
-The current suite covers authorization, safe login redirects, production secret-key enforcement, migration initialization, JSON CSRF enforcement, movie/file deletion integrity, library scanning, failed-upload cleanup, and backup-manifest integrity validation.
+The current suite covers authorization, safe login redirects, production secret-key enforcement, migration initialization, JSON CSRF enforcement, CSP/HSTS and other security headers, rate limiting, audit-event privacy, movie/file deletion integrity, library scanning, failed-upload cleanup, and backup-manifest integrity validation.
 
 ## Known limitations and roadmap
 
@@ -261,7 +266,7 @@ The project is not production-ready yet. Planned work includes:
 - Password-reset emails and email verification.
 - Comments/reviews, subtitles, multi-audio support, quality selection, and series/episode modeling.
 - API authentication suitable for third-party clients.
-- A recorded non-production PostgreSQL restore drill for the documented backup/recovery procedure, plus Content Security Policy, rate limiting, broader security headers, audit logging, and monitoring.
+- A recorded non-production PostgreSQL restore drill for the documented backup/recovery procedure, plus operational monitoring.
 - Docker packaging, CI/CD, deployment documentation, and automated pull-request checks.
 - Expanded unit, integration, and end-to-end test coverage.
 

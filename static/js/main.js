@@ -250,6 +250,12 @@ window.MovieStream = (function () {
         toast(link.dataset.comingSoon, "info");
     });
 
+    // CSP-safe replacement for the previous inline onsubmit confirmations.
+    document.addEventListener("submit", (event) => {
+        const message = event.target.dataset.confirmMessage;
+        if (message && !window.confirm(message)) event.preventDefault();
+    });
+
     document.addEventListener("DOMContentLoaded", () => {
         if (isAuthenticated()) {
             const params = new URLSearchParams(window.location.search);

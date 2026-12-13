@@ -37,6 +37,7 @@ from blueprints.movies.services import (
 from database import db
 from media import allowed_image, allowed_video
 from models import Favorite, Genre, Language, Movie, Rating, WatchHistory
+from security import record_security_event
 
 
 @api_bp.route("/movies")
@@ -127,8 +128,10 @@ def upload_movie():
             is_trending=request.form.get("is_trending", "false").lower() == "true",
         )
     except DuplicateVideoError as exc:
+        record_security_event("movie.upload", "rejected", current_user.id)
         return jsonify({"error": str(exc), "existing_movie_id": exc.existing_movie.id}), 409
 
+    record_security_event("movie.upload", "succeeded", current_user.id)
     return jsonify(movie.to_dict()), 201
 
 

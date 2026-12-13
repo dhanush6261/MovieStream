@@ -49,7 +49,7 @@ SQLite locally / PostgreSQL in production
 
 **Goal:** protect accounts, uploads, and administrative actions.
 
-1. Add rate limiting, security headers, request-size/error handling verification, and audit events.
+1. [x] Add rate limiting, security headers, request-size/error handling verification, and audit events.
 2. Implement email verification and expiring one-time password reset flows.
 3. Formalize media quotas, retention, cleanup, and database/media consistency rules.
 

@@ -27,7 +27,7 @@ route by construction.
 """
 
 from flask import abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for
-from flask_login import login_required
+from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from blueprints.movies import movies_bp
@@ -40,6 +40,7 @@ from blueprints.movies.services import (
 from decorators import admin_required
 from forms import MovieUploadForm
 from models import Genre, Language
+from security import record_security_event
 
 
 @movies_bp.route("/movie/<int:movie_id>")
@@ -121,9 +122,11 @@ def upload():
                 is_trending=form.is_trending.data,
             )
         except DuplicateVideoError as exc:
+            record_security_event("movie.upload", "rejected", current_user.id)
             flash(str(exc), "error")
             return render_template("movies/upload.html", form=form), 409
 
+        record_security_event("movie.upload", "succeeded", current_user.id)
         flash(f"'{movie.title}' was uploaded successfully.", "success")
         return redirect(url_for("movies.detail", movie_id=movie.id))
 

@@ -26,6 +26,7 @@ from blueprints.auth.services import (
     update_profile,
 )
 from forms import ChangePasswordForm, LoginForm, ProfileForm, RegistrationForm
+from security import record_security_event
 
 
 def is_safe_next_url(url):
@@ -50,10 +51,12 @@ def register():
         try:
             user = register_user(form.username.data, form.email.data, form.password.data)
         except RegistrationError as exc:
+            record_security_event("auth.registration", "failed")
             flash(str(exc), "error")
             return render_template("auth/register.html", form=form)
 
         login_user(user)
+        record_security_event("auth.registration", "succeeded", user.id)
         flash(f"Welcome to MovieStream, {user.username}!", "success")
         return redirect(url_for("main.home", sync_favorites=1))
 
@@ -70,14 +73,17 @@ def login():
         try:
             user = authenticate_user(form.email.data, form.password.data)
         except AccountDisabledError:
+            record_security_event("auth.login", "disabled")
             flash("This account has been disabled. Contact an administrator.", "error")
             return render_template("auth/login.html", form=form)
 
         if user is None:
+            record_security_event("auth.login", "failed")
             flash("Incorrect email or password.", "error")
             return render_template("auth/login.html", form=form)
 
         login_user(user, remember=form.remember_me.data)
+        record_security_event("auth.login", "succeeded", user.id)
         flash(f"Welcome back, {user.username}!", "success")
 
         next_url = request.args.get("next")
@@ -91,6 +97,7 @@ def login():
 @auth_bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
+    record_security_event("auth.logout", "succeeded", current_user.id)
     logout_user()
     flash("You've been logged out.", "success")
     return redirect(url_for("main.home"))

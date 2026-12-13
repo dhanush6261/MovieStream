@@ -7,6 +7,7 @@ Run from the project root:
 
 import io
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ from werkzeug.datastructures import FileStorage
 from app import create_app
 from config import BaseConfig, ProductionConfig
 from database import db, init_db
-from models import Favorite, Genre, Language, Movie, User
+from models import Favorite, Genre, Language, Movie, SecurityEvent, User
 
 
 def make_config(tmp, **overrides):
@@ -240,6 +241,8 @@ class MigrationTests(unittest.TestCase):
                 "languages",
                 "movies",
                 "ratings",
+                "rate_limit_windows",
+                "security_events",
                 "users",
                 "watch_history",
             }.issubset(tables)
@@ -254,6 +257,76 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(first.exit_code, 0, first.output)
         self.assertEqual(second.exit_code, 0, second.output)
         self.assertIn("Database migrations applied successfully.", first.output)
+
+
+class SecurityHardeningTests(AppTestCase):
+    def test_security_headers_include_a_nonce_based_csp(self):
+        response = self.client.get("/")
+
+        csp = response.headers["Content-Security-Policy"]
+        self.assertIn("default-src 'self'", csp)
+        self.assertIn("script-src 'self' 'nonce-", csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+        nonce = re.search(r"script-src 'self' 'nonce-([^']+)'", csp).group(1)
+        self.assertIn(f'<script nonce="{nonce}">', response.get_data(as_text=True))
+        self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
+        self.assertIn("camera=()", response.headers["Permissions-Policy"])
+
+    def test_hsts_is_only_emitted_for_secure_production_requests(self):
+        with mock.patch("app.validate_production_config"):
+            app = create_app(make_config(self.tmp, ENV_NAME="production", TRUSTED_PROXY_COUNT="0"))
+
+        client = app.test_client()
+        insecure = client.get("/not-found")
+        secure = client.get("/not-found", base_url="https://moviestream.example")
+        self.assertNotIn("Strict-Transport-Security", insecure.headers)
+        self.assertEqual(
+            secure.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains"
+        )
+
+    def test_failed_login_is_audited_without_storing_the_address(self):
+        response = self.client.post(
+            "/login", data={"email": "admin@example.com", "password": "wrong-password"}
+        )
+        self.assertEqual(response.status_code, 200)
+
+        event = SecurityEvent.query.filter_by(event_type="auth.login", outcome="failed").one()
+        self.assertEqual(event.request_path, "/login")
+        self.assertIsNone(event.actor_user_id)
+        self.assertEqual(len(event.source_fingerprint), 64)
+        self.assertNotEqual(event.source_fingerprint, "127.0.0.1")
+
+
+class RateLimitingTests(AppTestCase):
+    config_overrides = {
+        "AUTH_RATE_LIMIT_MAX_ATTEMPTS": 1,
+        "AUTH_RATE_LIMIT_WINDOW_SECONDS": 3600,
+        "UPLOAD_RATE_LIMIT_MAX_ATTEMPTS": 1,
+        "UPLOAD_RATE_LIMIT_WINDOW_SECONDS": 3600,
+    }
+
+    def test_login_is_limited_and_block_is_audited(self):
+        first = self.client.post(
+            "/login", data={"email": "admin@example.com", "password": "wrong-password"}
+        )
+        second = self.client.post(
+            "/login", data={"email": "admin@example.com", "password": "wrong-password"}
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second.headers)
+        self.assertEqual(
+            SecurityEvent.query.filter_by(event_type="rate_limit.blocked", outcome="blocked").count(), 1
+        )
+
+    def test_api_upload_returns_json_when_limited(self):
+        first = self.client.post("/api/movies/upload")
+        second = self.client.post("/api/movies/upload")
+
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(second.get_json()["error"], "Too many requests. Please try again later.")
 
 
 class CsrfTests(AppTestCase):
