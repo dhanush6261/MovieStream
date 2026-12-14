@@ -11,6 +11,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from unittest import mock
 
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +21,7 @@ from werkzeug.datastructures import FileStorage
 from app import create_app
 from config import BaseConfig, ProductionConfig
 from database import db, init_db
-from models import Favorite, Genre, Language, Movie, SecurityEvent, User
+from models import AuthToken, Favorite, Genre, Language, Movie, SecurityEvent, User
 
 
 def make_config(tmp, **overrides):
@@ -30,6 +31,12 @@ def make_config(tmp, **overrides):
         SQLALCHEMY_DATABASE_URI = "sqlite://"
         WTF_CSRF_ENABLED = False
         BCRYPT_LOG_ROUNDS = 4
+        AUTH_EMAIL_BACKEND = "console"
+        PUBLIC_BASE_URL = "http://localhost"
+        AUTH_RATE_LIMIT_MAX_ATTEMPTS = 100
+        AUTH_RATE_LIMIT_WINDOW_SECONDS = 3600
+        UPLOAD_RATE_LIMIT_MAX_ATTEMPTS = 100
+        UPLOAD_RATE_LIMIT_WINDOW_SECONDS = 3600
         MEDIA_ROOT = tmp
         MOVIE_FOLDER = os.path.join(tmp, "movies")
         LEGACY_MOVIE_FOLDER = os.path.join(tmp, "legacy-movies")
@@ -219,6 +226,9 @@ class ConfigTests(unittest.TestCase):
             ADMIN_EMAIL = "operations@example.com"
             ADMIN_PASSWORD = "use-a-real-secret-here"
             TRUSTED_PROXY_COUNT = "1"
+            AUTH_EMAIL_FROM = "security@moviestream.example"
+            AUTH_SMTP_HOST = "smtp.example"
+            PUBLIC_BASE_URL = "https://moviestream.example"
 
         for key, value in overrides.items():
             setattr(TestProductionConfig, key, value)
@@ -248,6 +258,14 @@ class ConfigTests(unittest.TestCase):
     def test_production_rejects_invalid_proxy_configuration(self):
         with self.assertRaisesRegex(RuntimeError, "TRUSTED_PROXY_COUNT"):
             create_app(self.production_config(TRUSTED_PROXY_COUNT="one"))
+
+    def test_production_requires_real_auth_email_delivery_configuration(self):
+        with self.assertRaisesRegex(RuntimeError, "AUTH_EMAIL_BACKEND"):
+            create_app(self.production_config(AUTH_EMAIL_BACKEND="console"))
+        with self.assertRaisesRegex(RuntimeError, "AUTH_SMTP_HOST"):
+            create_app(self.production_config(AUTH_SMTP_HOST=None))
+        with self.assertRaisesRegex(RuntimeError, "PUBLIC_BASE_URL"):
+            create_app(self.production_config(PUBLIC_BASE_URL="http://moviestream.example"))
 
     def test_valid_production_configuration_uses_trusted_proxy_middleware(self):
         from werkzeug.middleware.proxy_fix import ProxyFix
@@ -308,6 +326,7 @@ class MigrationTests(unittest.TestCase):
                 "ratings",
                 "rate_limit_windows",
                 "security_events",
+                "auth_tokens",
                 "users",
                 "watch_history",
             }.issubset(tables)
@@ -360,6 +379,111 @@ class SecurityHardeningTests(AppTestCase):
         self.assertIsNone(event.actor_user_id)
         self.assertEqual(len(event.source_fingerprint), 64)
         self.assertNotEqual(event.source_fingerprint, "127.0.0.1")
+
+
+class AuthenticationLifecycleTests(AppTestCase):
+    def test_new_registration_starts_unverified_and_stores_only_token_hash(self):
+        response = self.client.post(
+            "/register",
+            data={
+                "username": "newmember",
+                "email": "newmember@example.com",
+                "password": "password123",
+                "confirm_password": "password123",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        user = User.query.filter_by(email="newmember@example.com").one()
+        token = AuthToken.query.filter_by(user_id=user.id, purpose="email_verification").one()
+        self.assertFalse(user.email_verified)
+        self.assertEqual(len(token.token_hash), 64)
+        self.assertNotIn(token.token_hash, response.get_data(as_text=True))
+
+    def test_email_verification_token_is_one_time_and_referrer_safe(self):
+        from blueprints.auth.services import issue_auth_token
+
+        user = User.query.filter_by(username="user").one()
+        user.email_verified = False
+        db.session.commit()
+        raw_token = issue_auth_token(user, "email_verification")
+
+        page = self.client.get(f"/verify-email/{raw_token}")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers["Referrer-Policy"], "no-referrer")
+        verified = self.client.post(f"/verify-email/{raw_token}")
+        self.assertEqual(verified.status_code, 302)
+        self.assertTrue(db.session.get(User, user.id).email_verified)
+        self.assertEqual(self.client.get(f"/verify-email/{raw_token}").status_code, 302)
+
+    def test_reset_request_does_not_reveal_whether_an_account_exists(self):
+        known = self.client.post("/forgot-password", data={"email": "user@example.com"})
+        self.client = self.app.test_client()
+        unknown = self.client.post("/forgot-password", data={"email": "missing@example.com"})
+
+        self.assertEqual(known.status_code, 302)
+        self.assertEqual(unknown.status_code, 302)
+        self.assertEqual(known.headers["Location"], unknown.headers["Location"])
+        self.assertEqual(AuthToken.query.filter_by(purpose="password_reset").count(), 1)
+
+    def test_expired_token_cannot_be_exchanged_for_a_password_change(self):
+        from blueprints.auth.services import authenticate_user, issue_auth_token
+
+        user = User.query.filter_by(username="user").one()
+        raw_token = issue_auth_token(user, "password_reset")
+        token = AuthToken.query.filter_by(user_id=user.id, purpose="password_reset").one()
+        token.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+
+        response = self.client.post(
+            f"/reset-password/{raw_token}",
+            data={"password": "changed-password", "confirm_password": "changed-password"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(authenticate_user("user@example.com", "changed-password"))
+
+    def test_reset_token_is_one_time_and_revokes_existing_sessions(self):
+        from blueprints.auth.services import issue_auth_token
+        from app import login_manager
+
+        user = User.query.filter_by(username="user").one()
+        previous_identity = user.get_id()
+        raw_token = issue_auth_token(user, "password_reset")
+
+        reset = self.client.post(
+            f"/reset-password/{raw_token}",
+            data={"password": "changed-password", "confirm_password": "changed-password"},
+        )
+
+        self.assertEqual(reset.status_code, 302)
+        self.assertIsNone(login_manager._user_callback(previous_identity))
+        self.assertEqual(self.client.get(f"/reset-password/{raw_token}").status_code, 302)
+        from blueprints.auth.services import authenticate_user
+
+        self.assertIsNotNone(authenticate_user("user@example.com", "changed-password"))
+
+    def test_password_change_preserves_current_session_and_revokes_other_sessions(self):
+        from app import login_manager
+
+        first_client = self.app.test_client()
+        first_client.post("/login", data={"email": "user@example.com", "password": "password123"})
+        user = User.query.filter_by(username="user").one()
+        previous_identity = user.get_id()
+
+        changed = first_client.post(
+            "/profile/change-password",
+            data={
+                "current_password": "password123",
+                "new_password": "changed-password",
+                "confirm_password": "changed-password",
+            },
+        )
+
+        self.assertEqual(changed.status_code, 302)
+        self.assertIsNone(login_manager._user_callback(previous_identity))
+        with first_client.session_transaction() as session:
+            self.assertEqual(session["_user_id"], user.get_id())
 
 
 class RateLimitingTests(AppTestCase):

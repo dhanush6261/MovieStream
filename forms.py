@@ -147,7 +147,22 @@ class ChangePasswordForm(FlaskForm):
             ),
         ],
     )
-    
+
+
+class PasswordResetRequestForm(FlaskForm):
+    """Request a reset without disclosing whether an account exists."""
+
+    email = StringField("Email", validators=[DataRequired(), Email(), Length(max=255)])
+
+
+class PasswordResetForm(FlaskForm):
+    password = PasswordField(
+        "New Password", validators=[DataRequired(), Length(min=8, message="Use at least 8 characters.")]
+    )
+    confirm_password = PasswordField(
+        "Confirm New Password",
+        validators=[DataRequired(), EqualTo("password", message="Passwords must match.")],
+    )
 
 class ProfileForm(FlaskForm):
     """Edit-profile form. Pre-populated from the current user in the route."""

@@ -22,7 +22,7 @@ MovieStream is a Flask-based movie catalog and authenticated streaming platform 
 
 ### Accounts and personalization
 
-- Registration, login, logout, seven-day remember-me sessions, profile editing, avatar upload/removal, and password change.
+- Registration, login, logout, seven-day remember-me sessions, profile editing, avatar upload/removal, password change, email verification, and password reset.
 - Passwords are stored with bcrypt hashes; plaintext passwords are not stored.
 - Server-side Favorites / My List for authenticated users.
 - Guest My List fallback in browser localStorage, with favorites synchronization after login or registration.
@@ -158,6 +158,11 @@ Open <http://127.0.0.1:5000>.
 | `MAX_UPLOAD_SIZE_GB` | Maximum movie upload request size in GB; default is 20. | No. |
 | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Maximum login/registration attempts per source-address fingerprint and fixed window; defaults to 5 / 900 seconds. | No. |
 | `UPLOAD_RATE_LIMIT_MAX_ATTEMPTS` / `UPLOAD_RATE_LIMIT_WINDOW_SECONDS` | Maximum protected upload attempts per source-address fingerprint and fixed window; defaults to 5 / 3600 seconds. | No. |
+| `AUTH_TOKEN_TTL_SECONDS` | Lifetime in seconds for password-reset and email-verification links; defaults to 3600. | No. |
+| `AUTH_EMAIL_BACKEND` | `console` for local development or `smtp` for real delivery. Production requires `smtp`. | Yes in production. |
+| `AUTH_EMAIL_FROM` / `AUTH_SMTP_HOST` | Sender identity and SMTP host used for account emails. | Yes in production. |
+| `AUTH_SMTP_PORT`, `AUTH_SMTP_USERNAME`, `AUTH_SMTP_PASSWORD`, `AUTH_SMTP_STARTTLS` | SMTP transport settings. Store credentials only in environment/secret management. | As required by provider. |
+| `PUBLIC_BASE_URL` | Canonical public origin used in account-email links; must be HTTPS in production. | Yes in production. |
 
 Never commit `.env`, credentials, production database URLs, or user-uploaded media.
 
@@ -245,6 +250,8 @@ Unauthenticated API requests requiring a login return JSON `401`; non-administra
 - Nonce-based Content Security Policy, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`, and `X-Frame-Options` response headers. HSTS is emitted only for secure production requests.
 - Database-backed rate limiting for login, registration, and administrator upload endpoints. Limits key on a keyed source-address fingerprint, so raw source addresses are not stored.
 - Queryable security audit events for authentication, rate-limit blocks, and upload outcomes. Audit records intentionally exclude passwords, tokens, request bodies, email addresses, and raw IP addresses.
+- Email verification and password-reset flows use random, SHA-256-hashed, one-time database tokens with a short expiry. Reset requests use the same response for unknown and known accounts to reduce account enumeration.
+- Changing or resetting a password rotates a per-user session version and signs out every other browser/remember-me session. New registrations and email-address changes remain usable but visibly pending verification; migrated accounts retain verified status to avoid an unexpected lockout.
 - Custom 403, 404, 413, 429, and 500 pages.
 
 ## Tests

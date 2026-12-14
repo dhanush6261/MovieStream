@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Email - MovieStream{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/upload.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="auth-page"><div class="auth-card">
+    <h1>Verify your email</h1>
+    <p class="auth-card-subtitle">Confirm that you want to verify this email address. The link can only be used once.</p>
+    <form method="post">
+        {{ form.hidden_tag() }}
+        <button type="submit" class="btn btn-primary auth-submit">Verify email address</button>
+    </form>
+</div></section>
+{% endblock %}

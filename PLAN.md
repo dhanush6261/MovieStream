@@ -51,7 +51,7 @@ SQLite locally / PostgreSQL in production
 **Goal:** protect accounts, uploads, and administrative actions.
 
 1. [x] Add rate limiting, security headers, request-size/error handling verification, and audit events.
-2. Implement email verification and expiring one-time password reset flows.
+2. [x] Implement email verification and expiring one-time password reset flows, including global session revocation after a password change/reset.
 3. Formalize media quotas, retention, cleanup, and database/media consistency rules.
 
 **Exit criteria:** high-risk endpoints have automated authorization/abuse tests and security-sensitive events are traceable.

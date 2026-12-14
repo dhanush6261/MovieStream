@@ -74,12 +74,20 @@ def create_app(config_object=None):
     login_manager.login_view = "auth.login"
     login_manager.login_message = "Please log in to continue."
     login_manager.login_message_category = "info"
+    login_manager.session_protection = "strong"
 
     @login_manager.user_loader
     def load_user(user_id):
         from models import User
 
-        return User.query.get(int(user_id))
+        try:
+            user_pk, session_version = user_id.split(":", 1)
+            user = db.session.get(User, int(user_pk))
+        except (AttributeError, ValueError):
+            return None
+        if user is None or str(user.session_version) != session_version:
+            return None
+        return user
 
     @login_manager.unauthorized_handler
     def unauthorized():
@@ -122,6 +130,8 @@ def create_app(config_object=None):
         limits = {
             ("auth.login", "POST"): ("authentication", "AUTH"),
             ("auth.register", "POST"): ("registration", "AUTH"),
+            ("auth.request_password_reset", "POST"): ("password-reset", "AUTH"),
+            ("auth.resend_verification", "POST"): ("verification-resend", "AUTH"),
             ("movies.upload", "POST"): ("movie-upload", "UPLOAD"),
             ("api.upload_movie", "POST"): ("api-movie-upload", "UPLOAD"),
         }
@@ -172,7 +182,12 @@ def create_app(config_object=None):
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Reset/verification secrets are path components. Avoid sending those
+        # URLs in Referer headers to page assets, analytics, or linked sites.
+        if request.endpoint in {"auth.reset_password", "auth.verify_email"}:
+            response.headers["Referrer-Policy"] = "no-referrer"
+        else:
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
         )
