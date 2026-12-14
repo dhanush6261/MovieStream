@@ -208,6 +208,13 @@ class User(UserMixin, db.Model):
     # account and have it actually block login.
     is_admin = db.Column(db.Boolean, default=False, nullable=False, index=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
+    # Existing accounts are migrated as verified so this security feature does
+    # not unexpectedly lock out the current user base. New registrations and
+    # email-address changes explicitly set this to False until confirmed.
+    email_verified = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    # Included in Flask-Login's signed user identifier. Incrementing it
+    # invalidates every remembered/browser session for this account.
+    session_version = db.Column(db.Integer, default=1, nullable=False)
 
     favorites = db.relationship(
         "Favorite", back_populates="user", cascade="all, delete-orphan", lazy="select"
@@ -226,6 +233,14 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy="select",
     )
+
+    auth_tokens = db.relationship(
+        "AuthToken", back_populates="user", cascade="all, delete-orphan", lazy="select"
+    )
+
+    def get_id(self):
+        """Return a versioned session identity for Flask-Login."""
+        return f"{self.id}:{self.session_version}"
 
     def set_password(self, raw_password):
         """Hash and store a new password. Callers never touch bcrypt directly."""
@@ -255,10 +270,36 @@ class User(UserMixin, db.Model):
             "created_at": self.created_at.isoformat(),
             "is_admin": self.is_admin,
             "is_active": self.is_active,
+            "email_verified": self.email_verified,
         }
 
     def __repr__(self):
         return f"<User {self.username}>"
+
+
+class AuthToken(db.Model):
+    """A hashed, one-time authentication token.
+
+    Raw verification/reset secrets only exist while the application is
+    building the delivery message. Database compromise therefore does not
+    disclose a token that can be exchanged for account access.
+    """
+
+    __tablename__ = "auth_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    purpose = db.Column(db.String(32), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used_at = db.Column(db.DateTime, nullable=True, index=True)
+    # For an email-address change, the new address is held here until the
+    # recipient proves control of it. The account's existing address remains
+    # authoritative until the token is consumed.
+    target_email = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    user = db.relationship("User", back_populates="auth_tokens")
 
 
 class SecurityEvent(db.Model):

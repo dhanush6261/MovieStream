@@ -11,7 +11,7 @@ This list is intentionally ordered by production impact. Check an item only when
 ## High
 
 - [x] **T-05 Security hardening** — nonce-based CSP, Referrer-Policy, Permissions-Policy, HSTS only on secure production requests, database-backed authentication/upload rate limits, and privacy-minimized security-event audit logging. Regression coverage validates headers, limiting, audit records, and the migration.
-- [ ] **T-06 Authentication lifecycle** — add email verification, password-reset tokens with expiry and one-time use, and account/session revocation behavior.
+- [x] **T-06 Authentication lifecycle** — email verification and password reset use short-lived, one-time, database-hashed tokens; new registrations and changed email addresses require verification, reset/change revokes other sessions, and SMTP is required in production.
 - [ ] **T-07 Database and media durability** — use PostgreSQL in staging, define media storage ownership, transaction/rollback rules, storage quotas, and a background-safe cleanup strategy.
 - [ ] **T-08 Automated delivery** — add CI for dependency installation, unit/integration tests, migration checks, formatting/linting, and security/dependency scanning; require checks before merge.
 

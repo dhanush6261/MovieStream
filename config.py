@@ -61,6 +61,19 @@ class BaseConfig:
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    # Authentication tokens are stored hashed in the database and deliberately
+    # short-lived. SMTP is mandatory for production; console delivery exists
+    # only so a local developer can exercise the complete flow.
+    AUTH_TOKEN_TTL_SECONDS = int(os.environ.get("AUTH_TOKEN_TTL_SECONDS", 3600))
+    AUTH_EMAIL_BACKEND = os.environ.get("AUTH_EMAIL_BACKEND", "console").lower()
+    AUTH_EMAIL_FROM = os.environ.get("AUTH_EMAIL_FROM")
+    AUTH_SMTP_HOST = os.environ.get("AUTH_SMTP_HOST")
+    AUTH_SMTP_PORT = int(os.environ.get("AUTH_SMTP_PORT", 587))
+    AUTH_SMTP_USERNAME = os.environ.get("AUTH_SMTP_USERNAME")
+    AUTH_SMTP_PASSWORD = os.environ.get("AUTH_SMTP_PASSWORD")
+    AUTH_SMTP_STARTTLS = os.environ.get("AUTH_SMTP_STARTTLS", "true").lower() == "true"
+    AUTH_SMTP_TIMEOUT_SECONDS = int(os.environ.get("AUTH_SMTP_TIMEOUT_SECONDS", 10))
+    PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL")
 
     # Abuse protection. Limits are persisted in the application database so
     # separately running web workers enforce the same window. The defaults
@@ -80,6 +93,7 @@ class DevelopmentConfig(BaseConfig):
     """Local development: SQLite, verbose errors."""
 
     DEBUG = True
+    PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:5000")
     SQLALCHEMY_DATABASE_URI = os.environ.get(
         "DEV_DATABASE_URL",
         f"sqlite:///{os.path.join(BASE_DIR, 'instance', 'moviestream.db')}",
@@ -102,6 +116,7 @@ class ProductionConfig(BaseConfig):
     TRUSTED_PROXY_COUNT = os.environ.get("TRUSTED_PROXY_COUNT", "0")
     ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
+    AUTH_EMAIL_BACKEND = os.environ.get("AUTH_EMAIL_BACKEND", "smtp").lower()
 
 
 # Maps the FLASK_ENV value to the config class that should be loaded.
@@ -146,6 +161,15 @@ def validate_production_config(config):
         errors.append("SESSION_COOKIE_SECURE must be enabled in production.")
     if config.get("PREFERRED_URL_SCHEME") != "https":
         errors.append("PREFERRED_URL_SCHEME must be 'https' in production.")
+
+    if config.get("AUTH_EMAIL_BACKEND") != "smtp":
+        errors.append("AUTH_EMAIL_BACKEND must be 'smtp' in production.")
+    if not config.get("AUTH_EMAIL_FROM"):
+        errors.append("AUTH_EMAIL_FROM must be set in production.")
+    if not config.get("AUTH_SMTP_HOST"):
+        errors.append("AUTH_SMTP_HOST must be set in production.")
+    if not config.get("PUBLIC_BASE_URL", "").startswith("https://"):
+        errors.append("PUBLIC_BASE_URL must be an https URL in production.")
 
     try:
         trusted_proxy_count = int(config.get("TRUSTED_PROXY_COUNT", 0))
