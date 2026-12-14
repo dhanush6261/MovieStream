@@ -416,6 +416,18 @@ class AuthenticationLifecycleTests(AppTestCase):
         self.assertTrue(db.session.get(User, user.id).email_verified)
         self.assertEqual(self.client.get(f"/verify-email/{raw_token}").status_code, 302)
 
+    def test_email_change_only_applies_after_the_new_address_is_verified(self):
+        from blueprints.auth.services import issue_auth_token, verify_email_token
+
+        user = User.query.filter_by(username="user").one()
+        old_email = user.email
+        raw_token = issue_auth_token(user, "email_verification", "replacement@example.com")
+
+        self.assertEqual(db.session.get(User, user.id).email, old_email)
+        verified_user = verify_email_token(raw_token)
+        self.assertEqual(verified_user.email, "replacement@example.com")
+        self.assertTrue(verified_user.email_verified)
+
     def test_reset_request_does_not_reveal_whether_an_account_exists(self):
         known = self.client.post("/forgot-password", data={"email": "user@example.com"})
         self.client = self.app.test_client()

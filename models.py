@@ -293,6 +293,10 @@ class AuthToken(db.Model):
     token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
     expires_at = db.Column(db.DateTime, nullable=False, index=True)
     used_at = db.Column(db.DateTime, nullable=True, index=True)
+    # For an email-address change, the new address is held here until the
+    # recipient proves control of it. The account's existing address remains
+    # authoritative until the token is consumed.
+    target_email = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
 
     user = db.relationship("User", back_populates="auth_tokens")

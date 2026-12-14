@@ -21,12 +21,14 @@ from blueprints.auth import auth_bp
 from blueprints.auth.services import (
     AccountDisabledError,
     EMAIL_VERIFICATION,
+    EmailVerificationError,
     PASSWORD_RESET,
     PasswordChangeError,
     RegistrationError,
     authenticate_user,
     change_user_password,
     get_user_favorite_movies,
+    get_pending_email_change,
     get_valid_auth_token,
     issue_auth_token,
     register_user,
@@ -61,11 +63,11 @@ def is_safe_next_url(url):
     return not parsed.scheme and not parsed.netloc
 
 
-def send_verification_message(user):
-    raw_token = issue_auth_token(user, EMAIL_VERIFICATION)
+def send_verification_message(user, target_email=None):
+    raw_token = issue_auth_token(user, EMAIL_VERIFICATION, target_email=target_email)
     link = build_auth_link("auth.verify_email", raw_token)
     delivered = send_auth_email(
-        user.email,
+        target_email or user.email,
         "Verify your MovieStream email address",
         f"Verify your MovieStream email address by opening this link:\n\n{link}\n\n"
         "This link expires in one hour and can be used once.",
@@ -189,7 +191,11 @@ def verify_email(token):
         flash("This verification link is invalid or has expired.", "error")
         return redirect(url_for("auth.login"))
     if form.validate_on_submit():
-        user = verify_email_token(token)
+        try:
+            user = verify_email_token(token)
+        except EmailVerificationError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("auth.edit_profile") if current_user.is_authenticated else url_for("auth.login"))
         if user is None:
             flash("This verification link is invalid or has expired.", "error")
             return redirect(url_for("auth.login"))
@@ -202,7 +208,16 @@ def verify_email(token):
 @auth_bp.route("/profile/resend-verification", methods=["POST"])
 @login_required
 def resend_verification():
-    if current_user.email_verified:
+    pending_email = get_pending_email_change(current_user)
+    if pending_email:
+        delivered = send_verification_message(current_user, target_email=pending_email)
+        flash(
+            "A new verification link has been sent to your pending email address."
+            if delivered
+            else "We could not send a verification email yet.",
+            "success" if delivered else "error",
+        )
+    elif current_user.email_verified:
         flash("Your email address is already verified.", "info")
     elif send_verification_message(current_user):
         flash("A new verification link has been sent.", "success")
@@ -224,7 +239,11 @@ def logout():
 @login_required
 def profile():
     favorites = get_user_favorite_movies(current_user)
-    return render_template("auth/profile.html", favorites=favorites)
+    return render_template(
+        "auth/profile.html",
+        favorites=favorites,
+        pending_email=get_pending_email_change(current_user),
+    )
 
 
 @auth_bp.route("/profile/edit", methods=["GET", "POST"])
@@ -233,13 +252,13 @@ def edit_profile():
     form = ProfileForm(obj=current_user)
     if form.validate_on_submit():
         try:
-            user, email_changed = update_profile(current_user, form)
+            user, email_changed, pending_email = update_profile(current_user, form)
         except RegistrationError as exc:
             flash(str(exc), "error")
             return render_template("auth/edit_profile.html", form=form)
 
         if email_changed:
-            send_verification_message(user)
+            send_verification_message(user, target_email=pending_email)
             flash("Profile updated. Verify your new email address using the link we sent.", "success")
         else:
             flash("Profile updated.", "success")

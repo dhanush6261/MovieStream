@@ -30,6 +30,13 @@
                     <button type="submit" class="btn btn-ghost btn-sm">Resend verification email</button>
                 </form>
             {% endif %}
+            {% if pending_email %}
+                <p class="profile-header-meta">Email change pending for {{ pending_email }}.</p>
+                <form method="post" action="{{ url_for('auth.resend_verification') }}">
+                    {{ logout_form.hidden_tag() }}
+                    <button type="submit" class="btn btn-ghost btn-sm">Resend email-change verification</button>
+                </form>
+            {% endif %}
             <a href="{{ url_for('auth.edit_profile') }}" class="btn btn-ghost btn-sm">Edit Profile</a>
             <a href="{{ url_for('auth.change_password') }}" class="btn btn-ghost btn-sm">Change Password</a>
         </div>

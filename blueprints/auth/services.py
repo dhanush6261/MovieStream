@@ -31,6 +31,10 @@ class PasswordChangeError(Exception):
     """Raised when a password change request cannot be completed."""
 
 
+class EmailVerificationError(Exception):
+    """Raised when a verified email-address change can no longer be applied."""
+
+
 EMAIL_VERIFICATION = "email_verification"
 PASSWORD_RESET = "password_reset"
 
@@ -87,7 +91,7 @@ def _hash_token(raw_token):
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def issue_auth_token(user, purpose):
+def issue_auth_token(user, purpose, target_email=None):
     """Create an expiring one-time token and return its raw value once.
 
     Generating a new link invalidates the older outstanding link for the same
@@ -107,6 +111,7 @@ def issue_auth_token(user, purpose):
         purpose=purpose,
         token_hash=_hash_token(raw_token),
         expires_at=now + timedelta(seconds=current_app.config["AUTH_TOKEN_TTL_SECONDS"]),
+        target_email=target_email.lower() if target_email else None,
     )
     db.session.add(token)
     db.session.commit()
@@ -123,10 +128,32 @@ def get_valid_auth_token(raw_token, purpose):
     return token
 
 
+def _consume_auth_token(raw_token, purpose):
+    """Lock and return an active token so concurrent requests cannot reuse it."""
+    if not raw_token or purpose not in {EMAIL_VERIFICATION, PASSWORD_RESET}:
+        return None
+    token = (
+        AuthToken.query.filter_by(token_hash=_hash_token(raw_token), purpose=purpose)
+        .with_for_update()
+        .first()
+    )
+    if token is None or token.used_at is not None or token.expires_at <= datetime.utcnow():
+        return None
+    return token
+
+
 def verify_email_token(raw_token):
-    token = get_valid_auth_token(raw_token, EMAIL_VERIFICATION)
+    token = _consume_auth_token(raw_token, EMAIL_VERIFICATION)
     if token is None:
         return None
+    if token.target_email:
+        existing_user = User.query.filter(
+            User.email == token.target_email,
+            User.id != token.user_id,
+        ).first()
+        if existing_user is not None:
+            raise EmailVerificationError("That email address is already in use.")
+        token.user.email = token.target_email
     token.used_at = datetime.utcnow()
     token.user.email_verified = True
     db.session.commit()
@@ -134,7 +161,7 @@ def verify_email_token(raw_token):
 
 
 def reset_password_with_token(raw_token, new_password):
-    token = get_valid_auth_token(raw_token, PASSWORD_RESET)
+    token = _consume_auth_token(raw_token, PASSWORD_RESET)
     if token is None:
         return None
     token.used_at = datetime.utcnow()
@@ -142,6 +169,17 @@ def reset_password_with_token(raw_token, new_password):
     token.user.session_version += 1
     db.session.commit()
     return token.user
+
+
+def get_pending_email_change(user):
+    """Return a still-valid pending replacement address, if one exists."""
+    token = (
+        AuthToken.query.filter_by(user_id=user.id, purpose=EMAIL_VERIFICATION, used_at=None)
+        .filter(AuthToken.target_email.isnot(None), AuthToken.expires_at > datetime.utcnow())
+        .order_by(AuthToken.created_at.desc())
+        .first()
+    )
+    return token.target_email if token else None
 
 
 def build_auth_link(endpoint, raw_token):
@@ -191,7 +229,7 @@ def update_profile(user, form):
     Apply a validated ProfileForm to `user`.
 
     Handles:
-    - username/email uniqueness
+    - username uniqueness and deferred email-address confirmation
     - bio update
     - avatar upload
     - avatar removal
@@ -213,9 +251,6 @@ def update_profile(user, form):
 
     email_changed = user.email != new_email
     user.username = new_username
-    user.email = new_email
-    if email_changed:
-        user.email_verified = False
     user.bio = form.bio.data
 
     avatar_folder = current_app.config["AVATAR_FOLDER"]
@@ -242,7 +277,7 @@ def update_profile(user, form):
         old_abs = os.path.join(avatar_folder, old_path)
         if os.path.exists(old_abs):
             os.remove(old_abs)
-    return user, email_changed
+    return user, email_changed, new_email if email_changed else None
 
 def get_user_favorite_movies(user, limit=24):
     """Movies the user has favorited, most recently added first."""
